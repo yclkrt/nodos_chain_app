@@ -1,51 +1,105 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nodos_chain_app/core/theme/app_colors.dart';
+import 'package:nodos_chain_app/features/habits/data/models/habit_model.dart';
+import 'package:nodos_chain_app/features/habits/data/providers/habit_providers.dart';
 import 'package:nodos_chain_app/widgets/common/custom_bottom_nav_bar.dart';
 
 /// Yeni alışkanlık ekleme ve zincir başlatma ekranı.
-class AddHabitScreen extends StatefulWidget {
+/// Kaydedilen veri SQLite'de [HabitRepository] aracılığıyla saklanır.
+class AddHabitScreen extends ConsumerStatefulWidget {
   const AddHabitScreen({super.key});
 
   @override
-  State<AddHabitScreen> createState() => _AddHabitScreenState();
+  ConsumerState<AddHabitScreen> createState() => _AddHabitScreenState();
 }
 
-class _AddHabitScreenState extends State<AddHabitScreen> {
+class _AddHabitScreenState extends ConsumerState<AddHabitScreen> {
   final TextEditingController _nameController = TextEditingController();
   int _selectedCategoryIndex = 0;
-  int _selectedTargetDays = 21; // Popüler 21 günlük alışkanlık kuralı
+  int _selectedTargetDays = 21;
+  bool _isSaving = false;
 
-  final List<Map<String, dynamic>> _categories = [
-    {
-      'name': 'Sağlık',
-      'icon': Icons.favorite_rounded,
-      'color': Color(0xFF1ABC9C),
-    },
-    {
-      'name': 'Gelişim',
-      'icon': Icons.menu_book_rounded,
-      'color': Color(0xFF3498DB),
-    },
+  static const List<Map<String, dynamic>> _categories = [
+    {'name': 'Sağlık', 'icon': Icons.favorite_rounded, 'color': 0xFF1ABC9C},
+    {'name': 'Gelişim', 'icon': Icons.menu_book_rounded, 'color': 0xFF3498DB},
     {
       'name': 'Zihin',
       'icon': Icons.self_improvement_rounded,
-      'color': Color(0xFF9B59B6),
+      'color': 0xFF9B59B6,
     },
-    {'name': 'Kariyer', 'icon': Icons.code_rounded, 'color': Color(0xFFE67E22)},
-    {
-      'name': 'Spor',
-      'icon': Icons.fitness_center_rounded,
-      'color': Color(0xFFE74C3C),
-    },
+    {'name': 'Kariyer', 'icon': Icons.code_rounded, 'color': 0xFFE67E22},
+    {'name': 'Spor', 'icon': Icons.fitness_center_rounded, 'color': 0xFFE74C3C},
   ];
 
-  final List<int> _targetOptions = [7, 14, 21, 30, 60, 100];
+  static const List<int> _targetOptions = [7, 14, 21, 30, 60, 100];
 
   @override
   void dispose() {
     _nameController.dispose();
     super.dispose();
+  }
+
+  Future<void> _saveHabit() async {
+    final name = _nameController.text.trim();
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Lütfen bir alışkanlık adı girin.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    if (_isSaving) return;
+    setState(() => _isSaving = true);
+
+    try {
+      final category = _categories[_selectedCategoryIndex];
+      await ref
+          .read(habitRepositoryProvider)
+          .insertHabit(
+            Habit(
+              name: name,
+              category: category['name'] as String,
+              iconCode: (category['icon'] as IconData).codePoint,
+              color: category['color'] as int,
+              targetDays: _selectedTargetDays,
+              createdDate: DateTime.now(),
+              isActive: true,
+            ),
+          );
+
+      if (!mounted) return;
+      _nameController.clear();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('"$name" zinciri başlatıldı!'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Kaydetme sırasında hata oluştu: $e'),
+          backgroundColor: AppColors.chainAlert,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
+    }
   }
 
   @override
@@ -149,6 +203,8 @@ class _AddHabitScreenState extends State<AddHabitScreen> {
                     const SizedBox(height: 8),
                     TextField(
                       controller: _nameController,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _saveHabit(),
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
@@ -216,7 +272,7 @@ class _AddHabitScreenState extends State<AddHabitScreen> {
                         children: List.generate(_categories.length, (index) {
                           final cat = _categories[index];
                           final isSelected = _selectedCategoryIndex == index;
-                          final color = cat['color'] as Color;
+                          final color = Color(cat['color'] as int);
 
                           return GestureDetector(
                             onTap: () {
@@ -381,13 +437,7 @@ class _AddHabitScreenState extends State<AddHabitScreen> {
                       width: double.infinity,
                       height: 56,
                       child: ElevatedButton(
-                        onPressed: () {
-                          if (context.canPop()) {
-                            context.pop();
-                          } else {
-                            context.go('/');
-                          }
-                        },
+                        onPressed: _isSaving ? null : _saveHabit,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.nodosDark,
                           foregroundColor: Colors.white,
@@ -397,25 +447,34 @@ class _AddHabitScreenState extends State<AddHabitScreen> {
                           ),
                           shadowColor: Colors.black.withValues(alpha: 0.25),
                         ),
-                        child: const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.link_rounded,
-                              size: 22,
-                              color: AppColors.accent,
-                            ),
-                            SizedBox(width: 10),
-                            Text(
-                              'Zinciri Başlat',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.4,
+                        child: _isSaving
+                            ? const SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.link_rounded,
+                                    size: 22,
+                                    color: AppColors.accent,
+                                  ),
+                                  SizedBox(width: 10),
+                                  Text(
+                                    'Zinciri Başlat',
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.4,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
-                          ],
-                        ),
                       ),
                     ),
                     const SizedBox(height: 120),

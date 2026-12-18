@@ -1,38 +1,38 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:nodos_chain_app/core/theme/app_colors.dart';
+import 'package:nodos_chain_app/features/habits/data/models/habit_completion_model.dart';
+import 'package:nodos_chain_app/features/habits/data/models/habit_model.dart';
+import 'package:nodos_chain_app/features/habits/data/providers/habit_providers.dart';
+import 'package:nodos_chain_app/features/home/data/providers/home_providers.dart';
 import 'package:nodos_chain_app/widgets/common/custom_bottom_nav_bar.dart';
 import 'package:nodos_chain_app/widgets/common/nodos_logo.dart';
 
 /// Modern Ana Ekran: Günlük zincir takibi, haftalık takvim şeridi ve interaktif halkalar.
-class HomeScreen extends StatefulWidget {
+/// Veriler SQLite üzerinden Riverpod ile yönetilir.
+class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
-}
-
-class _HomeScreenState extends State<HomeScreen> {
-  // Alışkanlık tamamlama durumları
-  final Map<int, bool> _completedState = {0: true, 1: true, 2: false, 3: false};
-
-  int _selectedDayIndex = 4; // Bugün (Cumartesi veya mevcut gün)
-
-  final List<Map<String, String>> _weekDays = [
-    {'day': 'Pzt', 'date': '2'},
-    {'day': 'Sal', 'date': '3'},
-    {'day': 'Çar', 'date': '4'},
-    {'day': 'Per', 'date': '5'},
-    {'day': 'Cum', 'date': '6'},
-    {'day': 'Cmt', 'date': '7'},
-    {'day': 'Paz', 'date': '8'},
-  ];
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final completedCount = _completedState.values.where((v) => v).length;
-    final totalCount = _completedState.length;
-    final progress = totalCount > 0 ? completedCount / totalCount : 0.0;
+    final habitsState = ref.watch(habitsProvider);
+    final summary = ref.watch(homeSummaryProvider);
+    final selectedDate = ref.watch(selectedDateProvider);
+    final today = HabitCompletion.normalizeDate(DateTime.now());
+    final selectedKey = HabitCompletion.formatDateKey(selectedDate);
+    final todayKey = HabitCompletion.formatDateKey(today);
+
+    final weekDays = List.generate(7, (index) {
+      final offset = 6 - index;
+      final d = DateTime(today.year, today.month, today.day - offset);
+      return d;
+    });
+
+    final completedCount = summary.completedCount;
+    final totalCount = summary.totalCount;
+    final progress = summary.progress;
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -159,7 +159,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            '12 Gün',
+                            '${summary.bestCurrentStreak} Gün',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w800,
@@ -201,17 +201,22 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                   ),
                   child: Row(
-                    children: List.generate(_weekDays.length, (index) {
-                      final item = _weekDays[index];
-                      final isSelected = _selectedDayIndex == index;
-                      final isPastCompleted = index < _selectedDayIndex;
+                    children: weekDays.map((dayDate) {
+                      final dayKey = HabitCompletion.formatDateKey(dayDate);
+                      final isSelected = dayKey == selectedKey;
+                      final grouped = ref.watch(completionsByHabitProvider);
+                      final hasCompletion = summary.activeHabits.any(
+                        (h) =>
+                            h.id != null &&
+                            (grouped[h.id!]?.contains(dayKey) ?? false),
+                      );
 
                       return Expanded(
                         child: GestureDetector(
                           onTap: () {
-                            setState(() {
-                              _selectedDayIndex = index;
-                            });
+                            ref
+                                .read(selectedDateProvider.notifier)
+                                .selectDate(dayDate);
                           },
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 220),
@@ -226,7 +231,9 @@ class _HomeScreenState extends State<HomeScreen> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  item['day']!,
+                                  HabitChainCalculator.weekdayShortTr[dayDate
+                                          .weekday] ??
+                                      '',
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
@@ -239,7 +246,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  item['date']!,
+                                  dayDate.day.toString(),
                                   style: TextStyle(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w800,
@@ -257,10 +264,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                   height: 6,
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
-                                    color: isSelected
+                                    color: hasCompletion
                                         ? AppColors.accent
-                                        : (isPastCompleted
-                                              ? AppColors.accent
+                                        : (isSelected
+                                              ? Colors.white.withValues(
+                                                  alpha: 0.35,
+                                                )
                                               : (isDark
                                                     ? AppColors.darkBorder
                                                     : AppColors.lightBorder)),
@@ -271,7 +280,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ),
                       );
-                    }),
+                    }).toList(),
                   ),
                 ),
               ),
@@ -311,10 +320,12 @@ class _HomeScreenState extends State<HomeScreen> {
                             size: 20,
                           ),
                           const SizedBox(width: 8),
-                          const Expanded(
+                          Expanded(
                             child: Text(
-                              'Bugünkü Zincir Durumu',
-                              style: TextStyle(
+                              selectedKey == todayKey
+                                  ? 'Bugünkü Zincir Durumu'
+                                  : '${selectedDate.day}.${selectedDate.month} Zincir Durumu',
+                              style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 14.5,
                                 fontWeight: FontWeight.w700,
@@ -361,8 +372,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         children: [
                           Expanded(
                             child: Text(
-                              progress >= 1.0
-                                  ? '🎉 Harika! Bugünkü zincirler korundu!'
+                              totalCount == 0
+                                  ? 'İlk alışkanlığını ekleyerek zinciri başlat!'
+                                  : progress >= 1.0
+                                  ? '🎉 Harika! Seçili gündeki tüm zincirler korundu!'
                                   : 'Bugün ${totalCount - completedCount} halka daha ekle, zinciri kırma!',
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.8),
@@ -408,12 +421,15 @@ class _HomeScreenState extends State<HomeScreen> {
                             : AppColors.lightTextPrimary,
                       ),
                     ),
-                    Text(
-                      'Tümünü Gör',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.accent,
+                    GestureDetector(
+                      onTap: () => context.go('/habits'),
+                      child: const Text(
+                        'Tümünü Gör',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.accent,
+                        ),
                       ),
                     ),
                   ],
@@ -421,56 +437,54 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
 
-            // 5. İnteraktif Alışkanlık Kartları
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              sliver: SliverList(
-                delegate: SliverChildListDelegate([
-                  _chainHabitCard(
-                    index: 0,
-                    title: 'Sabah Yürüyüşü (30 dk)',
-                    category: 'Sağlık',
-                    icon: Icons.directions_walk_rounded,
-                    streak: 12,
-                    goal: '30 gün',
-                    recentStreak: [true, true, true, true, true],
-                    isDark: isDark,
-                  ),
-                  const SizedBox(height: 12),
-                  _chainHabitCard(
-                    index: 1,
-                    title: 'Su İçme (2.5 Litre)',
-                    category: 'Beslenme',
-                    icon: Icons.water_drop_rounded,
-                    streak: 7,
-                    goal: '14 gün',
-                    recentStreak: [true, true, true, true, true],
-                    isDark: isDark,
-                  ),
-                  const SizedBox(height: 12),
-                  _chainHabitCard(
-                    index: 2,
-                    title: 'Kitap Okuma (20 sf)',
-                    category: 'Gelişim',
-                    icon: Icons.menu_book_rounded,
-                    streak: 3,
-                    goal: '21 gün',
-                    recentStreak: [true, true, false, true, false],
-                    isDark: isDark,
-                  ),
-                  const SizedBox(height: 12),
-                  _chainHabitCard(
-                    index: 3,
-                    title: 'Yazılım / Kodlama (1 Saat)',
-                    category: 'Kariyer',
-                    icon: Icons.code_rounded,
-                    streak: 5,
-                    goal: '30 gün',
-                    recentStreak: [true, true, true, false, false],
-                    isDark: isDark,
-                  ),
-                ]),
+            // 5. İnteraktif Alışkanlık Kartları (Veritabanından gelen veriler)
+            habitsState.when(
+              loading: () => const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 40),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
               ),
+              error: (error, _) => SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Center(
+                    child: Text(
+                      'Veriler yüklenemedi: $error',
+                      style: const TextStyle(color: AppColors.chainAlert),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+              ),
+              data: (habits) {
+                final activeHabits = habits.where((h) => h.isActive).toList();
+                if (activeHabits.isEmpty) {
+                  return SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: _emptyStateCard(context, isDark),
+                    ),
+                  );
+                }
+
+                return SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  sliver: SliverList.separated(
+                    itemCount: activeHabits.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 12),
+                    itemBuilder: (context, index) {
+                      final habit = activeHabits[index];
+                      return _chainHabitCard(
+                        ref: ref,
+                        habit: habit,
+                        selectedDate: selectedDate,
+                        isDark: isDark,
+                      );
+                    },
+                  ),
+                );
+              },
             ),
 
             // Alt boşluk (Floating bar için bol alan)
@@ -482,24 +496,95 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// Modern Zincir Görselleştiricili Alışkanlık Kartı
+  Widget _emptyStateCard(BuildContext context, bool isDark) {
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkSurface : Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+        ),
+      ),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.accent.withValues(alpha: 0.14),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.link_rounded,
+              color: AppColors.accent,
+              size: 28,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Henüz bir zincirin yok',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: isDark
+                  ? AppColors.darkTextPrimary
+                  : AppColors.lightTextPrimary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'İlk alışkanlığını ekleyerek günlük takibine ve zincir serilerine hemen başla.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              color: isDark
+                  ? AppColors.darkTextSecondary
+                  : AppColors.lightTextSecondary,
+            ),
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton.icon(
+            onPressed: () => context.go('/add-habit'),
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('Yeni Alışkanlık Ekle'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.nodosDark,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Modern Zincir Görselleştirmeli Alışkanlık Kartı (veritabanı tabanlı).
   Widget _chainHabitCard({
-    required int index,
-    required String title,
-    required String category,
-    required IconData icon,
-    required int streak,
-    required String goal,
-    required List<bool> recentStreak,
+    required WidgetRef ref,
+    required Habit habit,
+    required DateTime selectedDate,
     required bool isDark,
   }) {
-    final isDone = _completedState[index] ?? false;
+    final habitId = habit.id;
+    final stats = habitId != null
+        ? ref.watch(habitProgressStatsProvider(habitId))
+        : null;
+    final isDone = stats?.isCompletedOn(selectedDate) ?? false;
+    final streak = stats?.currentStreak ?? 0;
+    final recentNodes =
+        stats?.recentDaysStatus(selectedDate, days: 5) ??
+        const [false, false, false, false, false];
+    final habitColor = Color(habit.color);
 
     return GestureDetector(
-      onTap: () {
-        setState(() {
-          _completedState[index] = !isDone;
-        });
+      onTap: () async {
+        if (habitId == null) return;
+        await ref
+            .read(habitRepositoryProvider)
+            .toggleCompletion(habitId, selectedDate);
       },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 220),
@@ -533,16 +618,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   decoration: BoxDecoration(
                     color: isDone
                         ? AppColors.accent.withValues(alpha: 0.15)
-                        : (isDark
-                              ? AppColors.darkSurfaceSecondary
-                              : AppColors.lightNavPill),
+                        : habitColor.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Icon(
-                    icon,
-                    color: isDone
-                        ? AppColors.accent
-                        : (isDark ? Colors.white : AppColors.nodosDark),
+                    habit.iconData,
+                    color: isDone ? AppColors.accent : habitColor,
                     size: 22,
                   ),
                 ),
@@ -552,7 +633,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        title,
+                        habit.name,
                         style: TextStyle(
                           fontSize: 15.5,
                           fontWeight: FontWeight.w700,
@@ -572,7 +653,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       Row(
                         children: [
                           Text(
-                            category,
+                            habit.category,
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w500,
@@ -593,13 +674,16 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ),
                           const SizedBox(width: 6),
-                          Text(
-                            'Hedef: $goal',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: isDark
-                                  ? AppColors.darkTextSecondary
-                                  : AppColors.lightTextSecondary,
+                          Expanded(
+                            child: Text(
+                              'Hedef: ${habit.targetDays} gün',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: isDark
+                                    ? AppColors.darkTextSecondary
+                                    : AppColors.lightTextSecondary,
+                              ),
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         ],
@@ -607,6 +691,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                   ),
                 ),
+                const SizedBox(width: 8),
                 // Tamamlama onay butonu
                 AnimatedContainer(
                   duration: const Duration(milliseconds: 200),
@@ -654,7 +739,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(width: 5),
                   Expanded(
                     child: Text(
-                      '${isDone ? streak + 1 : streak} Günlük Zincir',
+                      '$streak Günlük Zincir',
                       style: const TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
@@ -666,13 +751,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(width: 8),
                   // Zincir Halkaları (5 node)
                   Row(
-                    children: List.generate(5, (nodeIndex) {
-                      final isLast = nodeIndex == 4;
-                      final nodeFilled = isLast
-                          ? isDone
-                          : (recentStreak.length > nodeIndex
-                                ? recentStreak[nodeIndex]
-                                : false);
+                    children: List.generate(recentNodes.length, (nodeIndex) {
+                      final isLast = nodeIndex == recentNodes.length - 1;
+                      final nodeFilled = recentNodes[nodeIndex];
+                      final nextFilled =
+                          !isLast && recentNodes[nodeIndex + 1];
 
                       return Row(
                         children: [
@@ -698,11 +781,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             Container(
                               width: 8,
                               height: 1.5,
-                              color:
-                                  (nodeFilled &&
-                                      (recentStreak.length > nodeIndex + 1
-                                          ? recentStreak[nodeIndex + 1]
-                                          : false))
+                              color: (nodeFilled && nextFilled)
                                   ? AppColors.accent
                                   : (isDark
                                         ? AppColors.darkBorder

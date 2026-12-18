@@ -1,23 +1,26 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nodos_chain_app/core/theme/app_colors.dart';
+import 'package:nodos_chain_app/features/habits/data/providers/habit_providers.dart';
 import 'package:nodos_chain_app/widgets/common/custom_bottom_nav_bar.dart';
 import 'package:nodos_chain_app/widgets/common/nodos_logo.dart';
 
 /// Ayarlar, kullanıcı profili ve zincir seviyesi ekranı (Settings).
-class ProfileScreen extends StatefulWidget {
+class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
 
   @override
-  State<ProfileScreen> createState() => _ProfileScreenState();
+  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends State<ProfileScreen> {
+class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _dailyReminder = true;
   bool _soundAndHaptics = true;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final stats = ref.watch(overallStatsProvider);
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -103,9 +106,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                         ),
                                         borderRadius: BorderRadius.circular(8),
                                       ),
-                                      child: const Text(
-                                        '⚡ Zincir Ustası • Seviye 4',
-                                        style: TextStyle(
+                                      child: Text(
+                                        '⚡ Zincir Ustası • Seviye ${stats.level}',
+                                        style: const TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.w700,
                                           color: AppColors.accent,
@@ -132,15 +135,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               : AppColors.lightSurfaceSecondary,
                           borderRadius: BorderRadius.circular(16),
                         ),
-                        child: const Row(
+                        child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceAround,
                           children: [
                             _ProfileStat(
                               label: 'En Uzun Seri',
-                              value: '14 Gün',
+                              value: '${stats.longestStreak} Gün',
                             ),
-                            _ProfileStat(label: 'Toplam Halka', value: '156'),
-                            _ProfileStat(label: 'Başarı Oranı', value: '%82'),
+                            _ProfileStat(
+                              label: 'Toplam Halka',
+                              value: '${stats.totalCompletedRings}',
+                            ),
+                            _ProfileStat(
+                              label: 'Başarı Oranı',
+                              value:
+                                  '%${(stats.completionRate30Days * 100).toInt()}',
+                            ),
                           ],
                         ),
                       ),
