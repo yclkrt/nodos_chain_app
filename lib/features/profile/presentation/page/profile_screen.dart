@@ -332,48 +332,51 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }) {
     return Column(
       children: [
-        ListTile(
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 2,
-          ),
-          leading: Container(
-            padding: const EdgeInsets.all(9),
-            decoration: BoxDecoration(
-              color: isDark
-                  ? AppColors.darkSurfaceSecondary
-                  : AppColors.lightNavPill,
-              borderRadius: BorderRadius.circular(12),
+        Material(
+          type: MaterialType.transparency,
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 2,
             ),
-            child: Icon(
-              icon,
-              size: 20,
-              color: isDark ? Colors.white : AppColors.nodosDark,
+            leading: Container(
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? AppColors.darkSurfaceSecondary
+                    : AppColors.lightNavPill,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(
+                icon,
+                size: 20,
+                color: isDark ? Colors.white : AppColors.nodosDark,
+              ),
             ),
-          ),
-          title: Text(
-            title,
-            style: TextStyle(
-              fontSize: 14.5,
-              fontWeight: FontWeight.w700,
-              color: isDark
-                  ? AppColors.darkTextPrimary
-                  : AppColors.lightTextPrimary,
+            title: Text(
+              title,
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w700,
+                color: isDark
+                    ? AppColors.darkTextPrimary
+                    : AppColors.lightTextPrimary,
+              ),
             ),
-          ),
-          subtitle: Text(
-            subtitle,
-            style: TextStyle(
-              fontSize: 12,
-              color: isDark
-                  ? AppColors.darkTextMuted
-                  : AppColors.lightTextMuted,
+            subtitle: Text(
+              subtitle,
+              style: TextStyle(
+                fontSize: 12,
+                color: isDark
+                    ? AppColors.darkTextMuted
+                    : AppColors.lightTextMuted,
+              ),
             ),
-          ),
-          trailing: Switch.adaptive(
-            value: value,
-            onChanged: onChanged,
-            activeTrackColor: AppColors.accent,
+            trailing: Switch.adaptive(
+              value: value,
+              onChanged: onChanged,
+              activeTrackColor: AppColors.accent,
+            ),
           ),
         ),
         if (showDivider)
@@ -396,49 +399,54 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }) {
     return Column(
       children: [
-        ListTile(
-          onTap: onTap,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 2,
-          ),
-          leading: Container(
-            padding: const EdgeInsets.all(9),
-            decoration: BoxDecoration(
-              color: isDark
-                  ? AppColors.darkSurfaceSecondary
-                  : AppColors.lightNavPill,
-              borderRadius: BorderRadius.circular(12),
+        Material(
+          type: MaterialType.transparency,
+          child: ListTile(
+            onTap: onTap,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 2,
             ),
-            child: Icon(
-              icon,
+            leading: Container(
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? AppColors.darkSurfaceSecondary
+                    : AppColors.lightNavPill,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(
+                icon,
+                size: 20,
+                color: isDark ? Colors.white : AppColors.nodosDark,
+              ),
+            ),
+            title: Text(
+              title,
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w700,
+                color: isDark
+                    ? AppColors.darkTextPrimary
+                    : AppColors.lightTextPrimary,
+              ),
+            ),
+            subtitle: Text(
+              subtitle,
+              style: TextStyle(
+                fontSize: 12,
+                color: isDark
+                    ? AppColors.darkTextMuted
+                    : AppColors.lightTextMuted,
+              ),
+            ),
+            trailing: Icon(
+              Icons.chevron_right_rounded,
               size: 20,
-              color: isDark ? Colors.white : AppColors.nodosDark,
-            ),
-          ),
-          title: Text(
-            title,
-            style: TextStyle(
-              fontSize: 14.5,
-              fontWeight: FontWeight.w700,
-              color: isDark
-                  ? AppColors.darkTextPrimary
-                  : AppColors.lightTextPrimary,
-            ),
-          ),
-          subtitle: Text(
-            subtitle,
-            style: TextStyle(
-              fontSize: 12,
               color: isDark
                   ? AppColors.darkTextMuted
                   : AppColors.lightTextMuted,
             ),
-          ),
-          trailing: Icon(
-            Icons.chevron_right_rounded,
-            size: 20,
-            color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
           ),
         ),
         if (showDivider)
