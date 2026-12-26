@@ -49,6 +49,21 @@ final selectedDateProvider = NotifierProvider<SelectedDateNotifier, DateTime>(
   SelectedDateNotifier.new,
 );
 
+/// Bir alışkanlığın güncel zincir durumu.
+enum ChainStatus {
+  /// Hedef gün sayısına ulaşıldı ve zincir korundu.
+  completedGoal,
+
+  /// Zincir aktif olarak devam ediyor.
+  active,
+
+  /// Bugün oluşturuldu / henüz geçmiş bir gün kaçırılmadı.
+  pending,
+
+  /// En az bir geçmiş gün yapılmadı — zincir kırıldı.
+  broken,
+}
+
 /// Habit başına hesaplanmış zincir (streak) istatistikleri.
 class HabitProgressStats {
   const HabitProgressStats({
@@ -56,17 +71,45 @@ class HabitProgressStats {
     required this.currentStreak,
     required this.longestStreak,
     required this.totalCompletions,
+    required this.missedDaysCount,
+    required this.lastMissedDate,
+    required this.isBroken,
+    required this.status,
     required this.completedDateKeys,
+    required this.createdDate,
   });
 
   final int habitId;
   final int currentStreak;
   final int longestStreak;
   final int totalCompletions;
+
+  /// Alışkanlığın oluşturulduğu günden düne kadar kaçırılan toplam gün sayısı.
+  final int missedDaysCount;
+
+  /// En son kaçırılan gün (varsa).
+  final DateTime? lastMissedDate;
+
+  /// En az bir gün yapılmadığı için zincirin şu anda kırık olup olmadığı.
+  final bool isBroken;
+
+  final ChainStatus status;
   final Set<String> completedDateKeys;
+  final DateTime createdDate;
 
   bool isCompletedOn(DateTime date) {
     return completedDateKeys.contains(HabitCompletion.formatDateKey(date));
+  }
+
+  /// Verilen gün alışkanlık oluşturulduktan sonra ve bugünden önce kaçırıldıysa `true` döner.
+  bool isMissedOn(DateTime date, {DateTime? reference}) {
+    final normalized = HabitCompletion.normalizeDate(date);
+    final created = HabitCompletion.normalizeDate(createdDate);
+    final today = HabitCompletion.normalizeDate(reference ?? DateTime.now());
+    if (normalized.isBefore(created) || !normalized.isBefore(today)) {
+      return false;
+    }
+    return !isCompletedOn(normalized);
   }
 
   /// Verilen [endDate] tarihine kadar (dahil) son [days] günün tamamlama durumunu döndürür.
@@ -80,6 +123,19 @@ class HabitProgressStats {
         normalizedEnd.day - offset,
       );
       return isCompletedOn(d);
+    });
+  }
+
+  /// Verilen [endDate] tarihine kadar (dahil) son [days] günün tarih listesini döndürür.
+  List<DateTime> recentDates(DateTime endDate, {int days = 5}) {
+    final normalizedEnd = HabitCompletion.normalizeDate(endDate);
+    return List.generate(days, (index) {
+      final offset = (days - 1) - index;
+      return DateTime(
+        normalizedEnd.year,
+        normalizedEnd.month,
+        normalizedEnd.day - offset,
+      );
     });
   }
 }
@@ -132,6 +188,7 @@ class ChainBadge {
 class OverallStats {
   const OverallStats({
     required this.activeHabitCount,
+    required this.brokenHabitCount,
     required this.bestCurrentStreak,
     required this.longestStreak,
     required this.longestStreakHabitName,
@@ -144,6 +201,7 @@ class OverallStats {
   });
 
   final int activeHabitCount;
+  final int brokenHabitCount;
   final int bestCurrentStreak;
   final int longestStreak;
   final String longestStreakHabitName;
@@ -156,6 +214,7 @@ class OverallStats {
 
   static const empty = OverallStats(
     activeHabitCount: 0,
+    brokenHabitCount: 0,
     bestCurrentStreak: 0,
     longestStreak: 0,
     longestStreakHabitName: 'Henüz yok',
@@ -230,6 +289,68 @@ class HabitChainCalculator {
     }
     return best;
   }
+  /// Alışkanlığın oluşturulduğu günden düne kadar kaçırılan tüm günleri döndürür.
+  /// Bugün henüz bitmediği için kaçırılmış sayılmaz.
+  static List<DateTime> missedDates({
+    required Set<String> completedKeys,
+    required DateTime createdDate,
+    DateTime? reference,
+  }) {
+    final start = HabitCompletion.normalizeDate(createdDate);
+    final today = HabitCompletion.normalizeDate(reference ?? DateTime.now());
+    final missed = <DateTime>[];
+
+    var cursor = start;
+    while (cursor.isBefore(today)) {
+      if (!completedKeys.contains(HabitCompletion.formatDateKey(cursor))) {
+        missed.add(cursor);
+      }
+      cursor = DateTime(cursor.year, cursor.month, cursor.day + 1);
+    }
+    return missed;
+  }
+
+  /// Katı "Zinciri Kırma" kuralına göre zincirin şu anda kırık olup olmadığını döndürür.
+  ///
+  /// - Bugün tamamlandıysa kullanıcı yeni bir zincir başlatmış sayılır (`false`).
+  /// - Dün (veya alışkanlık oluşturulduktan sonra herhangi bir geçmiş gün)
+  ///   yapılmadıysa ve bugün de henüz tamamlanmadıysa zincir **kırılmıştır** (`true`).
+  static bool isChainBroken({
+    required Set<String> completedKeys,
+    required DateTime createdDate,
+    DateTime? reference,
+  }) {
+    final today = HabitCompletion.normalizeDate(reference ?? DateTime.now());
+    final start = HabitCompletion.normalizeDate(createdDate);
+
+    // Bugün tamamlandıysa yeni zincir (en az 1 gün) aktif demektir.
+    if (completedKeys.contains(HabitCompletion.formatDateKey(today))) {
+      return false;
+    }
+
+    // Alışkanlık bugün oluşturulduysa henüz kaçırılmış gün yoktur.
+    if (!start.isBefore(today)) {
+      return false;
+    }
+
+    // Dün yapılmadıysa (1 gün bile aksadıysa) zincir kırılmış sayılır.
+    final yesterday = DateTime(today.year, today.month, today.day - 1);
+    return !completedKeys.contains(HabitCompletion.formatDateKey(yesterday));
+  }
+
+  /// Zincir durumunu hesaplar.
+  static ChainStatus resolveStatus({
+    required int currentStreak,
+    required int targetDays,
+    required bool isBroken,
+  }) {
+    if (currentStreak >= targetDays && targetDays > 0) {
+      return ChainStatus.completedGoal;
+    }
+    if (isBroken) return ChainStatus.broken;
+    if (currentStreak > 0) return ChainStatus.active;
+    return ChainStatus.pending;
+  }
 }
 
 /// Her habitId için tamamlanmış tarih anahtarlarını gruplayan önbellek provider.
@@ -244,20 +365,56 @@ final completionsByHabitProvider = Provider<Map<int, Set<String>>>((ref) {
   return grouped;
 });
 
-/// Tek bir alışkanlığın güncel zincir, en uzun zincir ve tarih bazlı durumunu döndürür.
+/// Tek bir alışkanlığın güncel zincir, kırılma durumu ve tarih bazlı istatistiklerini döndürür.
 final habitProgressStatsProvider = Provider.family<HabitProgressStats, int>((
   ref,
   habitId,
 ) {
   final grouped = ref.watch(completionsByHabitProvider);
   final completedKeys = grouped[habitId] ?? const <String>{};
+  final habits = ref.watch(habitsProvider).asData?.value ?? [];
+  Habit? habit;
+  for (final h in habits) {
+    if (h.id == habitId) {
+      habit = h;
+      break;
+    }
+  }
+
+  final today = HabitCompletion.normalizeDate(DateTime.now());
+  final createdDate = habit?.createdDate ?? today;
+  final targetDays = habit?.targetDays ?? 30;
+  final streak = HabitChainCalculator.currentStreak(
+    completedKeys,
+    reference: today,
+  );
+  final longest = HabitChainCalculator.longestStreak(completedKeys);
+  final missed = HabitChainCalculator.missedDates(
+    completedKeys: completedKeys,
+    createdDate: createdDate,
+    reference: today,
+  );
+  final broken = HabitChainCalculator.isChainBroken(
+    completedKeys: completedKeys,
+    createdDate: createdDate,
+    reference: today,
+  );
 
   return HabitProgressStats(
     habitId: habitId,
-    currentStreak: HabitChainCalculator.currentStreak(completedKeys),
-    longestStreak: HabitChainCalculator.longestStreak(completedKeys),
+    currentStreak: streak,
+    longestStreak: longest,
     totalCompletions: completedKeys.length,
+    missedDaysCount: missed.length,
+    lastMissedDate: missed.isNotEmpty ? missed.last : null,
+    isBroken: broken,
+    status: HabitChainCalculator.resolveStatus(
+      currentStreak: streak,
+      targetDays: targetDays,
+      isBroken: broken,
+    ),
     completedDateKeys: completedKeys,
+    createdDate: HabitCompletion.normalizeDate(createdDate),
   );
 });
 
@@ -269,6 +426,7 @@ final overallStatsProvider = Provider<OverallStats>((ref) {
   final activeHabits = habits.where((h) => h.isActive).toList();
   final today = HabitCompletion.normalizeDate(DateTime.now());
 
+  var brokenHabitCount = 0;
   var bestCurrentStreak = 0;
   var longestStreak = 0;
   var longestStreakHabitName = 'Henüz yok';
@@ -279,6 +437,13 @@ final overallStatsProvider = Provider<OverallStats>((ref) {
     if (id == null) continue;
     final keys = grouped[id] ?? const <String>{};
     totalCompletedRings += keys.length;
+
+    final isBroken = HabitChainCalculator.isChainBroken(
+      completedKeys: keys,
+      createdDate: habit.createdDate,
+      reference: today,
+    );
+    if (isBroken) brokenHabitCount++;
 
     final current = HabitChainCalculator.currentStreak(keys, reference: today);
     if (current > bestCurrentStreak) bestCurrentStreak = current;
@@ -371,6 +536,7 @@ final overallStatsProvider = Provider<OverallStats>((ref) {
 
   return OverallStats(
     activeHabitCount: activeHabits.length,
+    brokenHabitCount: brokenHabitCount,
     bestCurrentStreak: bestCurrentStreak,
     longestStreak: longestStreak,
     longestStreakHabitName: longestStreakHabitName,

@@ -8,15 +8,19 @@ class HomeSummary {
   const HomeSummary({
     required this.activeHabits,
     required this.completedHabitIds,
+    required this.brokenHabitIds,
     required this.bestCurrentStreak,
   });
 
   final List<Habit> activeHabits;
   final Set<int> completedHabitIds;
+  final Set<int> brokenHabitIds;
   final int bestCurrentStreak;
 
   int get totalCount => activeHabits.length;
   int get completedCount => completedHabitIds.length;
+  int get brokenCount => brokenHabitIds.length;
+  bool get hasBrokenChain => brokenHabitIds.isNotEmpty;
   double get progress => totalCount > 0 ? completedCount / totalCount : 0.0;
 }
 
@@ -37,8 +41,10 @@ final homeSummaryProvider = Provider<HomeSummary>((ref) {
   final selectedDate = ref.watch(selectedDateProvider);
   final selectedKey = HabitCompletion.formatDateKey(selectedDate);
   final grouped = ref.watch(completionsByHabitProvider);
+  final today = HabitCompletion.normalizeDate(DateTime.now());
 
   final completedIds = <int>{};
+  final brokenIds = <int>{};
   var bestStreak = 0;
 
   for (final habit in activeHabits) {
@@ -48,13 +54,21 @@ final homeSummaryProvider = Provider<HomeSummary>((ref) {
     if (keys.contains(selectedKey)) {
       completedIds.add(id);
     }
-    final streak = HabitChainCalculator.currentStreak(keys);
+    if (HabitChainCalculator.isChainBroken(
+      completedKeys: keys,
+      createdDate: habit.createdDate,
+      reference: today,
+    )) {
+      brokenIds.add(id);
+    }
+    final streak = HabitChainCalculator.currentStreak(keys, reference: today);
     if (streak > bestStreak) bestStreak = streak;
   }
 
   return HomeSummary(
     activeHabits: activeHabits,
     completedHabitIds: completedIds,
+    brokenHabitIds: brokenIds,
     bestCurrentStreak: bestStreak,
   );
 });

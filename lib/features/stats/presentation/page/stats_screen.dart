@@ -79,9 +79,15 @@ class StatsScreen extends ConsumerWidget {
                           child: _metricCard(
                             title: 'Aktif Zincir',
                             value: '${stats.activeHabitCount}',
-                            subtitle: 'Devam eden',
-                            icon: Icons.link_rounded,
-                            color: AppColors.accent,
+                            subtitle: stats.brokenHabitCount > 0
+                                ? '${stats.brokenHabitCount} kırıldı'
+                                : 'Tümü korunuyor',
+                            icon: stats.brokenHabitCount > 0
+                                ? Icons.link_off_rounded
+                                : Icons.link_rounded,
+                            color: stats.brokenHabitCount > 0
+                                ? AppColors.chainAlert
+                                : AppColors.accent,
                             isDark: isDark,
                           ),
                         ),

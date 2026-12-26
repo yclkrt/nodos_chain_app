@@ -376,11 +376,19 @@ class HomeScreen extends ConsumerWidget {
                                   ? 'İlk alışkanlığını ekleyerek zinciri başlat!'
                                   : progress >= 1.0
                                   ? '🎉 Harika! Seçili gündeki tüm zincirler korundu!'
+                                  : summary.hasBrokenChain
+                                  ? '${summary.brokenCount} zincir kırıldı — bugün tamamlayıp yeniden başla!'
                                   : 'Bugün ${totalCount - completedCount} halka daha ekle, zinciri kırma!',
                               style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.8),
+                                color:
+                                    summary.hasBrokenChain && progress < 1.0
+                                    ? const Color(0xFFFFB4AB)
+                                    : Colors.white.withValues(alpha: 0.8),
                                 fontSize: 11.5,
-                                fontWeight: FontWeight.w500,
+                                fontWeight:
+                                    summary.hasBrokenChain && progress < 1.0
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
                               ),
                               overflow: TextOverflow.ellipsis,
                               maxLines: 1,
@@ -573,10 +581,11 @@ class HomeScreen extends ConsumerWidget {
         ? ref.watch(habitProgressStatsProvider(habitId))
         : null;
     final isDone = stats?.isCompletedOn(selectedDate) ?? false;
+    final isBroken = stats?.isBroken ?? false;
     final streak = stats?.currentStreak ?? 0;
-    final recentNodes =
-        stats?.recentDaysStatus(selectedDate, days: 5) ??
-        const [false, false, false, false, false];
+    final recentDates =
+        stats?.recentDates(selectedDate, days: 5) ??
+        List.generate(5, (_) => selectedDate);
     final habitColor = Color(habit.color);
 
     return GestureDetector(
@@ -595,8 +604,10 @@ class HomeScreen extends ConsumerWidget {
           border: Border.all(
             color: isDone
                 ? AppColors.accent.withValues(alpha: 0.55)
+                : isBroken
+                ? AppColors.chainAlert.withValues(alpha: 0.45)
                 : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
-            width: isDone ? 1.5 : 1,
+            width: isDone || isBroken ? 1.5 : 1,
           ),
           boxShadow: [
             BoxShadow(
@@ -724,26 +735,38 @@ class HomeScreen extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: isDark
-                    ? AppColors.darkSurfaceSecondary.withValues(alpha: 0.6)
-                    : AppColors.lightSurfaceSecondary.withValues(alpha: 0.8),
+                color: isBroken
+                    ? AppColors.chainAlert.withValues(
+                        alpha: isDark ? 0.16 : 0.08,
+                      )
+                    : (isDark
+                          ? AppColors.darkSurfaceSecondary.withValues(
+                              alpha: 0.6,
+                            )
+                          : AppColors.lightSurfaceSecondary.withValues(
+                              alpha: 0.8,
+                            )),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Row(
                 children: [
-                  const Icon(
-                    Icons.link_rounded,
+                  Icon(
+                    isBroken ? Icons.link_off_rounded : Icons.link_rounded,
                     size: 15,
-                    color: AppColors.accent,
+                    color: isBroken ? AppColors.chainAlert : AppColors.accent,
                   ),
                   const SizedBox(width: 5),
                   Expanded(
                     child: Text(
-                      '$streak Günlük Zincir',
-                      style: const TextStyle(
+                      isBroken
+                          ? 'Zincir Kırıldı • Yeniden Başla'
+                          : '$streak Günlük Zincir',
+                      style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.accent,
+                        color: isBroken
+                            ? AppColors.chainAlert
+                            : AppColors.accent,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -751,11 +774,16 @@ class HomeScreen extends ConsumerWidget {
                   const SizedBox(width: 8),
                   // Zincir Halkaları (5 node)
                   Row(
-                    children: List.generate(recentNodes.length, (nodeIndex) {
-                      final isLast = nodeIndex == recentNodes.length - 1;
-                      final nodeFilled = recentNodes[nodeIndex];
+                    children: List.generate(recentDates.length, (nodeIndex) {
+                      final isLast = nodeIndex == recentDates.length - 1;
+                      final nodeDate = recentDates[nodeIndex];
+                      final nodeFilled = stats?.isCompletedOn(nodeDate) ?? false;
+                      final nodeMissed =
+                          !nodeFilled && (stats?.isMissedOn(nodeDate) ?? false);
                       final nextFilled =
-                          !isLast && recentNodes[nodeIndex + 1];
+                          !isLast &&
+                          (stats?.isCompletedOn(recentDates[nodeIndex + 1]) ??
+                              false);
 
                       return Row(
                         children: [
@@ -766,10 +794,14 @@ class HomeScreen extends ConsumerWidget {
                               shape: BoxShape.circle,
                               color: nodeFilled
                                   ? AppColors.accent
+                                  : nodeMissed
+                                  ? AppColors.chainAlert.withValues(alpha: 0.25)
                                   : Colors.transparent,
                               border: Border.all(
                                 color: nodeFilled
                                     ? AppColors.accent
+                                    : nodeMissed
+                                    ? AppColors.chainAlert
                                     : (isDark
                                           ? AppColors.darkBorder
                                           : AppColors.lightBorder),
@@ -783,6 +815,8 @@ class HomeScreen extends ConsumerWidget {
                               height: 1.5,
                               color: (nodeFilled && nextFilled)
                                   ? AppColors.accent
+                                  : nodeMissed
+                                  ? AppColors.chainAlert.withValues(alpha: 0.5)
                                   : (isDark
                                         ? AppColors.darkBorder
                                         : AppColors.lightBorder),

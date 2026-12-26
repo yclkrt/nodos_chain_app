@@ -73,5 +73,86 @@ void main() {
 
       expect(HabitChainCalculator.longestStreak(completed), 4);
     });
+
+    test('isChainBroken returns true when yesterday was missed (even 1 day)', () {
+      final created = DateTime(2026, 12, 20);
+      final today = DateTime(2026, 12, 26);
+      // Completed 20..24, missed 25th, 26th not done yet
+      final completed = {
+        '2026-12-20',
+        '2026-12-21',
+        '2026-12-22',
+        '2026-12-23',
+        '2026-12-24',
+      };
+
+      expect(
+        HabitChainCalculator.isChainBroken(
+          completedKeys: completed,
+          createdDate: created,
+          reference: today,
+        ),
+        isTrue,
+      );
+      expect(
+        HabitChainCalculator.currentStreak(completed, reference: today),
+        0,
+      );
+      expect(
+        HabitChainCalculator.missedDates(
+          completedKeys: completed,
+          createdDate: created,
+          reference: today,
+        ),
+        [DateTime(2026, 12, 25)],
+      );
+    });
+
+    test('completing today after a broken day restarts chain from 1', () {
+      final created = DateTime(2026, 12, 20);
+      final today = DateTime(2026, 12, 26);
+      final completed = {
+        '2026-12-20',
+        '2026-12-21',
+        '2026-12-22',
+        '2026-12-23',
+        '2026-12-24',
+        '2026-12-26', // missed 25th, restarted on 26th
+      };
+
+      expect(
+        HabitChainCalculator.isChainBroken(
+          completedKeys: completed,
+          createdDate: created,
+          reference: today,
+        ),
+        isFalse,
+      );
+      expect(
+        HabitChainCalculator.currentStreak(completed, reference: today),
+        1,
+      );
+      expect(HabitChainCalculator.longestStreak(completed), 5);
+    });
+
+    test('newly created habit today is pending, not broken', () {
+      final today = DateTime(2026, 12, 26);
+      expect(
+        HabitChainCalculator.isChainBroken(
+          completedKeys: const {},
+          createdDate: today,
+          reference: today,
+        ),
+        isFalse,
+      );
+      expect(
+        HabitChainCalculator.resolveStatus(
+          currentStreak: 0,
+          targetDays: 30,
+          isBroken: false,
+        ),
+        ChainStatus.pending,
+      );
+    });
   });
 }

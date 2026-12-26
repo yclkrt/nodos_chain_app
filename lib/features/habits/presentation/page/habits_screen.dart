@@ -75,23 +75,31 @@ class _HabitsScreenState extends ConsumerState<HabitsScreen> {
             final completedGoalHabits = activeHabits.where((h) {
               if (h.id == null) return false;
               final stats = ref.watch(habitProgressStatsProvider(h.id!));
-              return stats.currentStreak >= h.targetDays;
+              return stats.status == ChainStatus.completedGoal;
+            }).toList();
+            final brokenHabits = activeHabits.where((h) {
+              if (h.id == null) return false;
+              final stats = ref.watch(habitProgressStatsProvider(h.id!));
+              return stats.isBroken;
             }).toList();
             final ongoingHabits = activeHabits.where((h) {
               if (h.id == null) return true;
               final stats = ref.watch(habitProgressStatsProvider(h.id!));
-              return stats.currentStreak < h.targetDays;
+              return !stats.isBroken &&
+                  stats.status != ChainStatus.completedGoal;
             }).toList();
 
             final filteredHabits = switch (_selectedFilter) {
               1 => ongoingHabits,
-              2 => completedGoalHabits,
+              2 => brokenHabits,
+              3 => completedGoalHabits,
               _ => activeHabits,
             };
 
             final filters = [
               'Tümü (${activeHabits.length})',
               'Devam Eden (${ongoingHabits.length})',
+              'Kırılan (${brokenHabits.length})',
               'Tamamlanan (${completedGoalHabits.length})',
             ];
 
@@ -309,6 +317,7 @@ class _HabitsScreenState extends ConsumerState<HabitsScreen> {
         ? ref.watch(habitProgressStatsProvider(habit.id!))
         : null;
     final streak = stats?.currentStreak ?? 0;
+    final isBroken = stats?.isBroken ?? false;
     final progress = habit.targetDays > 0
         ? (streak / habit.targetDays).clamp(0.0, 1.0)
         : 0.0;
@@ -322,8 +331,10 @@ class _HabitsScreenState extends ConsumerState<HabitsScreen> {
         border: Border.all(
           color: isGoalReached
               ? AppColors.accent.withValues(alpha: 0.5)
+              : isBroken
+              ? AppColors.chainAlert.withValues(alpha: 0.45)
               : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
-          width: isGoalReached ? 1.5 : 1,
+          width: isGoalReached || isBroken ? 1.5 : 1,
         ),
         boxShadow: [
           BoxShadow(
@@ -382,6 +393,8 @@ class _HabitsScreenState extends ConsumerState<HabitsScreen> {
                 decoration: BoxDecoration(
                   color: isGoalReached
                       ? AppColors.accent.withValues(alpha: 0.15)
+                      : isBroken
+                      ? AppColors.chainAlert.withValues(alpha: 0.14)
                       : (isDark
                             ? AppColors.darkSurfaceSecondary
                             : AppColors.lightNavPill),
@@ -393,20 +406,26 @@ class _HabitsScreenState extends ConsumerState<HabitsScreen> {
                     Icon(
                       isGoalReached
                           ? Icons.emoji_events_rounded
+                          : isBroken
+                          ? Icons.link_off_rounded
                           : Icons.local_fire_department_rounded,
                       size: 15,
                       color: isGoalReached
                           ? AppColors.accent
+                          : isBroken
+                          ? AppColors.chainAlert
                           : const Color(0xFFFF6B4A),
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      '$streak gün',
+                      isBroken ? 'Kırıldı' : '$streak gün',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
                         color: isGoalReached
                             ? AppColors.accent
+                            : isBroken
+                            ? AppColors.chainAlert
                             : (isDark
                                   ? AppColors.darkTextPrimary
                                   : AppColors.lightTextPrimary),
@@ -433,22 +452,30 @@ class _HabitsScreenState extends ConsumerState<HabitsScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Hedef: ${habit.targetDays} Günlük Zincir',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: isDark
-                      ? AppColors.darkTextSecondary
-                      : AppColors.lightTextSecondary,
+              Expanded(
+                child: Text(
+                  isBroken
+                      ? 'Zincir kırıldı • Bugün tamamla ve yeniden başla'
+                      : 'Hedef: ${habit.targetDays} Günlük Zincir',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: isBroken
+                        ? AppColors.chainAlert
+                        : (isDark
+                              ? AppColors.darkTextSecondary
+                              : AppColors.lightTextSecondary),
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
+              const SizedBox(width: 8),
               Text(
                 '%${(progress * 100).toInt()}',
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w800,
-                  color: color,
+                  color: isBroken ? AppColors.chainAlert : color,
                 ),
               ),
             ],
@@ -459,10 +486,14 @@ class _HabitsScreenState extends ConsumerState<HabitsScreen> {
             child: LinearProgressIndicator(
               value: progress,
               minHeight: 6.5,
-              backgroundColor: isDark
-                  ? AppColors.darkSurfaceSecondary
-                  : AppColors.lightNavPill,
-              valueColor: AlwaysStoppedAnimation<Color>(color),
+              backgroundColor: isBroken
+                  ? AppColors.chainAlert.withValues(alpha: 0.14)
+                  : (isDark
+                        ? AppColors.darkSurfaceSecondary
+                        : AppColors.lightNavPill),
+              valueColor: AlwaysStoppedAnimation<Color>(
+                isBroken ? AppColors.chainAlert : color,
+              ),
             ),
           ),
         ],
